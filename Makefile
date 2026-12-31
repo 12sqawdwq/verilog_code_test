@@ -1,6 +1,6 @@
 # make test        self-checking RTL test at four data widths
 # make test-layout the same test on the routed netlist with delays, 0.6 ns clock
-# make waves       regenerate docs/waves and the figures (needs matplotlib)
+# make waves       regenerate the VCD files in docs/waves
 # make layout      redo the layout with OpenROAD (needs Docker)
 #
 # test-layout and waves need an Icarus Verilog that supports -ginterconnect,
@@ -33,7 +33,6 @@ waves: | $(B)
 	iverilog -g2012 -DOLD -o $(B)/w0 sim/tb_waves.v $(B)/original.v && vvp $(B)/w0 +vcd=docs/waves/original_rtl.vcd
 	iverilog -g2012 -o $(B)/w1 sim/tb_waves.v $(RTL) && vvp $(B)/w1 +vcd=docs/waves/rtl.vcd
 	iverilog $(LAYOUT_FLAGS) -o $(B)/w2 sim/tb_waves.v $(LAYOUT) && vvp $(B)/w2 +vcd=docs/waves/post_layout.vcd
-	python3 sim/plot_waves.py
 
 layout:
 	./pnr/run.sh

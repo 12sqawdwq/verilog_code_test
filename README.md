@@ -26,23 +26,35 @@ output   A0A1A2D0  keep 1111
 
 ## Waveforms
 
-The same input goes to every version: a three-byte header with a ten-byte payload, then a packet with no header. The receiver pauses for two cycles. The VCD files are in [docs/waves](docs/waves).
+The same input goes to every version: a three-byte header with a ten-byte payload, then a packet with no header. The receiver pauses for two cycles. The screenshots are from GTKWave and the VCD files are in [docs/waves](docs/waves). To open one with the same signal list:
+
+```sh
+gtkwave docs/waves/post_layout.vcd sim/waves.gtkw
+```
 
 ### RTL and post-layout simulation agree
 
 Both send the same words in the same cycles. After layout, the outputs change later because signals need time to pass through cells and wires.
 
-![RTL and post-layout waveforms](docs/rtl_vs_layout.png)
+RTL simulation, no delays:
 
-In the word shown below, the bits of `data_out` change at slightly different times and the last one settles 231 ps after the clock edge.
+![RTL waveform in GTKWave](docs/gtkwave_rtl.png)
 
-![Output delay after one clock edge](docs/output_delay.png)
+Post-layout simulation:
+
+![Post-layout waveform in GTKWave](docs/gtkwave_post_layout.png)
+
+Close up, the bits of `data_out` change at slightly different times. For this word the last one settles 231 ps after the clock edge at 3300 ps.
+
+![Post-layout waveform around one clock edge](docs/gtkwave_zoom.png)
 
 ### The original RTL lost the payload
 
 The first version (commit `ec14852`) drove the same registers from several `always` blocks. After a header it never accepted the payload, and without a header it dropped words when the receiver paused.
 
-![Original and rewritten RTL](docs/before_after.png)
+`ready_in` stays low after the header, so `D0D1D2D3` waits forever:
+
+![Original RTL waveform in GTKWave](docs/gtkwave_original.png)
 
 ## How it works
 
@@ -90,7 +102,7 @@ A word moves only when `valid` and `ready` are both high on a rising clock edge.
 ```sh
 make test         # RTL, at 16, 32, 64 and 128 bits
 make test-layout  # routed netlist with delays, 0.6 ns clock
-make waves        # redraw the figures
+make waves        # regenerate the VCD files
 make layout       # redo the layout with OpenROAD in Docker
 ```
 
@@ -98,7 +110,13 @@ The testbench sends random packets and headers, stalls both sides at random and 
 
 ## Layout
 
-![Routed layout](docs/layout.png)
+The finished layout, opened from [layout.gds](pnr/results/layout.gds) in KLayout with the FreePDK45 layer colours:
+
+![Full layout in KLayout](docs/klayout_full.png)
+
+A closer view, about 5 µm wide. Red is polysilicon, which forms the transistor gates. Magenta is metal 2 and cyan is metal 3.
+
+![Transistors and wires in KLayout](docs/klayout_zoom.png)
 
 OpenROAD placed and routed the module with no routing rule violations. The netlist, delays, timing report and GDS are in [pnr/results](pnr/results).
 

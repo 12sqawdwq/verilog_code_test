@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Short fixed scenario for the waveform figures. The sender follows the
+// Short fixed scenario for the waveforms in docs. The sender follows the
 // AXI-Stream rules and the receiver pauses for two cycles.
 //   packet 1: 3-byte header A0A1A2, 10-byte payload D0..D9
 //   packet 2: no header, 4-byte payload E0..E3

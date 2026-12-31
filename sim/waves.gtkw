@@ -1,0 +1,33 @@
+[timestart] 0
+[size] 1500 480
+[pos] 0 0
+[sst_expanded] 0
+[signals_width] 170
+@28
+tb_waves.clk
+tb_waves.rst_n
+@200
+-Header in
+@28
+tb_waves.valid_insert
+@22
+tb_waves.data_insert[31:0]
+@200
+-Payload in
+@28
+tb_waves.valid_in
+tb_waves.ready_in
+@22
+tb_waves.data_in[31:0]
+@28
+tb_waves.last_in
+@200
+-Out
+@28
+tb_waves.valid_out
+tb_waves.ready_out
+@22
+tb_waves.data_out[31:0]
+@28
+tb_waves.keep_out[3:0]
+tb_waves.last_out
