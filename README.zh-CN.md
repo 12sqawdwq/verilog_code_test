@@ -107,11 +107,11 @@ wire [2*DATA_WD-1:0] wide_data =
     {lead_data, {DATA_WD{1'b0}}} | ({data_in, {DATA_WD{1'b0}}} >> {lead_cnt, 3'b000});
 ```
 
-`lead_data` 是必须排在前面的字节：包刚开始时是包头，之后是剩余字节。`lead_cnt` 是它们的个数。把数据字右移这么多字节，再放进两个字宽的空间里合并：
+`lead_data` 是必须排在前面的字节：包刚开始时是包头，之后是剩余字节。`lead_cnt` 是它们的个数。把数据字右移这么多字节，再放进两个字宽的空间里合并。这里右移 3 个字节，也就是 24 位：
 
 ```text
 lead_data          A0 A1 A2 00 | 00 00 00 00
-data_in 右移后     00 00 00 D0 | D1 D2 D3 00
+data_in >> 24      00 00 00 D0 | D1 D2 D3 00
 wide_data          A0 A1 A2 D0 | D1 D2 D3 00
                    现在发送      留到下一个周期
 ```

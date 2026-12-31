@@ -10,6 +10,7 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v3
         with:
           version: "2026-12-31"
+          github-token: ${{ github.token }}
       - run: verilator --lint-only -Wall -Wno-DECLFILENAME axi_stream_insert_header.v
       - run: make test
       - run: make test-layout
