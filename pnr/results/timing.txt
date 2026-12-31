@@ -1,0 +1,46 @@
+worst slack max 0.04
+worst slack min 0.01
+tns max 0.00
+Design area 1420 um^2 62% utilization.
+
+Slowest register or output path:
+Startpoint: in_packet$_DFFE_PN0P_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: last_out$_DFFE_PN0P_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000   clock clk (rise edge)
+   0.000    0.000   clock source latency
+   0.000    0.000 ^ clk (in)
+   0.051    0.051 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+   0.047    0.098 ^ clkbuf_4_9_0_clk/Z (CLKBUF_X3)
+   0.000    0.098 ^ in_packet$_DFFE_PN0P_/CK (DFFR_X1)
+   0.169    0.267 ^ in_packet$_DFFE_PN0P_/Q (DFFR_X1)
+   0.112    0.379 v _0715_/Z (MUX2_X2)
+   0.056    0.435 v _0750_/Z (MUX2_X1)
+   0.069    0.504 ^ _0751_/ZN (AOI22_X1)
+   0.041    0.545 v _1171_/ZN (OAI221_X2)
+   0.058    0.603 v _1176_/ZN (OR2_X1)
+   0.021    0.625 ^ _1178_/ZN (AOI21_X2)
+   0.000    0.625 ^ last_out$_DFFE_PN0P_/D (DFFR_X1)
+            0.625   data arrival time
+
+   0.600    0.600   clock clk (rise edge)
+   0.000    0.600   clock source latency
+   0.000    0.600 ^ clk (in)
+   0.051    0.651 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+   0.048    0.699 ^ clkbuf_4_12_0_clk/Z (CLKBUF_X3)
+   0.000    0.699 ^ last_out$_DFFE_PN0P_/CK (DFFR_X1)
+   0.000    0.699   clock reconvergence pessimism
+  -0.034    0.666   library setup time
+            0.666   data required time
+-----------------------------------------------------------
+            0.666   data required time
+           -0.625   data arrival time
+-----------------------------------------------------------
+            0.041   slack (MET)
+
+

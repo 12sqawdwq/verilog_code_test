@@ -1,251 +1,120 @@
-# README.md
+# AXI-Stream header insertion
 
-# AXI Stream 插入头部模块
+A Verilog module that puts an optional header of up to one word in front of an AXI-Stream packet. If the header does not fill a word, the payload is shifted so that no gap is left between them.
 
-## 参数说明
+It is checked at two levels: RTL simulation, and simulation of a routed 45 nm layout with cell and wire delays.
 
-- `DATA_WD`: 数据宽度，默认为32位。
-- `DATA_BYTE_WD`: 数据字节宽度，等于`DATA_WD`除以8。
-- `BYTE_CNT_WD`: 字节计数宽度，等于`DATA_BYTE_WD`的二进制对数。
+| Result (32-bit version) | Value |
+| --- | --- |
+| Clock period met after layout | 0.6 ns, with 0.04 ns to spare |
+| Cell area | 1420 µm² |
+| Throughput | One word per cycle within a packet, confirmed in simulation |
+| Process | Nangate 45 nm open library, typical corner (1.1 V, 25 °C), not fabricated |
 
-## 端口定义
+## Example
 
-- `clk`: 时钟信号。
-- `rst_n`: 异步复位信号，低电平有效。
-- `valid_in`: 输入数据有效信号。
-- `data_in`: 输入数据。
-- `keep_in`: 输入数据有效字节信号。
-- `last_in`: 输入数据包的最后一拍。
-- `ready_in`: 输入就绪信号。
-- `valid_out`: 输出数据有效信号。
-- `data_out`: 输出数据。
-- `keep_out`: 输出数据有效字节信号。
-- `last_out`: 输出数据包的最后一拍。
-- `ready_out`: 输出就绪信号。
-- `valid_insert`: 插入头部数据有效信号。
-- `data_insert`: 要插入的头部数据。
-- `keep_insert`: 要插入的头部数据有效字节信号。
-- `byte_insert_cnt`: 要插入的头部数据字节计数。
+With a three-byte header `A0 A1 A2` and a six-byte payload `D0` to `D5`:
 
-## 内部信号
+```text
+header   A0A1A2--  keep 1110
+payload  D0D1D2D3  keep 1111
+         D4D5----  keep 1100  last
+output   A0A1A2D0  keep 1111
+         D1D2D3D4  keep 1111
+         D5------  keep 1000  last
+```
 
-- `valid_reg`, `valid_out_reg`: 有效信号寄存器。
-- `data_out_reg`: 输出数据寄存器。
-- `keep_out_reg`: 输出数据有效字节寄存器。
-- `last_out_reg`: 输出数据包的最后一拍寄存器。
-- `byte_cnt_reg`: 字节计数寄存器。
-- `inserting_header`: 标记是否正在插入头部。
-- `buffer_valid`: 缓存有效标志。
-- `buffered_data`: 缓存数据。
+## Waveforms
 
-##### 数据输出传输逻辑
+The same input goes to every version: a three-byte header with a ten-byte payload, then a packet with no header. The receiver pauses for two cycles. The VCD files are in [docs/waves](docs/waves).
 
-1. **处理`ready_in`信号**：
-   
-   * `ready_in`信号用于指示输入端是否准备好接收数据。在插入头部数据或主数据流时，模块必须检查`ready_in`信号以确保数据可以顺利传输。
-   * 如果`ready_in`为低（0），模块应该暂停数据输出，直到输入端准备好。
+### RTL and post-layout simulation agree
 
-2. **实现数据缓存逻辑**：
-   
-   * 数据缓存用于存储即将输出的数据，以防止在数据流中产生空隙（即传输泡沫）。这确保了数据传输的连续性和效率。
+Both send the same words in the same cycles. After layout, the outputs change later because signals need time to pass through cells and wires.
 
-### 头部数据处理
+![RTL and post-layout waveforms](docs/rtl_vs_layout.png)
 
-1. **检测有效的头部数据插入请求**：
-   
-   * 当模块检测到头部数据插入请求时（通常由某些条件或信号触发），它将开始插入头部数据到数据流中。
+In the word shown below, the bits of `data_out` change at slightly different times and the last one settles 231 ps after the clock edge.
 
-2. **在插入头部数据期间输出信号**：
-   
-   * 在插入头部数据期间，模块需要设置并输出以下信号：
-     * `valid_out`：数据有效信号，表示当前输出数据是有效的。
-     * `data_out`：实际的数据值。
-     * `byteenable_out`：有效字节信号，指示哪些字节在数据中是有效的。
-     * `last_out`：最后一拍信号，表示这是当前传输的最后一个数据包。
+![Output delay after one clock edge](docs/output_delay.png)
 
-### 头部插入到数据
+### The original RTL lost the payload
 
-* **插入头部数据期间的流控制**：
-  * 即使在插入头部数据期间，模块也必须能够接收并处理主数据流。这意味着模块需要能够同时处理头部数据和主数据流，并在适当的时候切换。
+The first version (commit `ec14852`) drove the same registers from several `always` blocks. After a header it never accepted the payload, and without a header it dropped words when the receiver paused.
 
-### 判断输出有效信号
+![Original and rewritten RTL](docs/before_after.png)
 
-1. **优先发送缓存中的头部数据**：
-   
-   * 如果有头部数据缓存，模块应该首先发送这些数据，而不是主数据流。
+## How it works
 
-2. **发送主数据流**：
-   
-   * 当没有头部数据需要发送时，模块应该继续发送主数据流。
-
-3. **没有有效数据时**：
-   
-   * 如果既没有头部数据也没有主数据流，模块应该将`valid_out`信号置为0，表示当前没有有效数据输出。
-
-### 判断输出有效字节信号
-
-1. **优先处理缓存数据的有效字节信号**：
-   
-   * 在处理有效字节信号时，如果缓存中有头部数据，应优先处理这些数据的字节使能信号。
-
-2. **更新输出有效字节信号**：
-   
-   * 当主数据流有效且输出就绪时，模块需要更新`byteenable_out`信号，以反映当前输出数据的有效字节。
-
-### 判断输出最后一拍信号
-
-1. **插入头部数据时**：
-   
-   * 在插入头部数据期间，`last_out`信号应该始终为0，因为这不是数据流的结束。
-
-2. **主数据流最后一拍**：
-   
-   * 当主数据流有效且当前数据包是最后一个时，模块应该将`last_out`信号置为1，正确传递最后一拍信号。 
-
-
-
-### 测试台模块定义
+**A word is replaced only when the receiver has taken it.** This is what keeps data safe when the receiver pauses.
 
 ```verilog
-module tb_axi_stream_insert_header;
-
+wire out_free = ~valid_out | ready_out;
 ```
 
-定义了一个名为 `tb_axi_stream_insert_header` 的测试台模块。
-
-### 参数定义
+**A header offered together with the first payload word goes first.** The payload waits one cycle while the header is stored.
 
 ```verilog
-parameter DATA_WD = 32;
-parameter DATA_BYTE_WD = DATA_WD / 8;
-parameter BYTE_CNT_WD = $clog2(DATA_BYTE_WD);
-
+wire wait_header = ~in_packet & ~hdr_valid & valid_insert;
+assign ready_in = out_free & ~flush & ~wait_header;
 ```
 
-这里定义了与 `axi_stream_insert_header` 模块相同的参数，用于设置数据宽度、字节宽度和字节计数宽度。
-
-### 信号定义
+**Each payload word is placed right after the bytes before it.** `lead` holds the header, or the bytes left over from the previous word. The upper half of the result is sent now and the lower half is kept for the next cycle.
 
 ```verilog
-reg clk;
-reg rst_n;
-// AXI Stream 输入信号
-reg valid_in;
-reg [DATA_WD-1:0] data_in;
-reg [DATA_BYTE_WD-1:0] keep_in;
-reg last_in;
-wire ready_in;
-// AXI Stream 输出信号
-wire valid_out;
-wire [DATA_WD-1:0] data_out;
-wire [DATA_BYTE_WD-1:0] keep_out;
-wire last_out;
-reg ready_out;
-// 插入头部信号
-reg valid_insert;
-reg [DATA_WD-1:0] data_insert;
-reg [DATA_BYTE_WD-1:0] keep_insert;
-reg [BYTE_CNT_WD-1:0] byte_insert_cnt;
-
+wire [2*DATA_WD-1:0] wide_data =
+    {lead_data, {DATA_WD{1'b0}}} | ({data_in, {DATA_WD{1'b0}}} >> {lead_cnt, 3'b000});
 ```
 
-这里定义了用于测试的各种信号，包括时钟、复位、AXI Stream 输入/输出信号以及用于插入头部的信号。
+**If bytes are still left after the last payload word, `flush` sends them in one more word** and marks that word as the last.
 
-### 设备实例化
+## Interface
 
-```verilog
-axi_stream_insert_header #(
-    .DATA_WD(DATA_WD),
-    .DATA_BYTE_WD(DATA_BYTE_WD),
-    .BYTE_CNT_WD(BYTE_CNT_WD)
-) dut (
-    // 端口连接
-);
+A word moves only when `valid` and `ready` are both high on a rising clock edge. A sender must hold its signals steady until then.
 
+| Signals | Purpose |
+| --- | --- |
+| `valid_in`, `data_in`, `keep_in`, `last_in`, `ready_in` | Payload in |
+| `valid_insert`, `data_insert`, `keep_insert`, `byte_insert_cnt`, `ready_insert` | Header in |
+| `valid_out`, `data_out`, `keep_out`, `last_out`, `ready_out` | Header and payload out |
+| `clk`, `rst_n` | Clock and asynchronous active-low reset |
+
+- The most significant byte is sent first. Partial words are left-aligned, so three valid bytes give `keep = 4'b1110`.
+- `keep_in` must be all ones except on the last word of a packet.
+- `byte_insert_cnt` is the number of header bytes and must match `keep_insert`. A full word is written as 0, because the count does not fit in the port.
+- A header offered before or together with the first word of a packet goes in front of that packet. A header offered later waits for the next one. A packet with no header passes through unchanged.
+- `DATA_WD` is 32 by default. The byte width must be a power of two, and `DATA_WD` must be at least 16.
+
+## Run it
+
+```sh
+make test         # RTL, at 16, 32, 64 and 128 bits
+make test-layout  # routed netlist with delays, 0.6 ns clock
+make waves        # redraw the figures
+make layout       # redo the layout with OpenROAD in Docker
 ```
 
-这里实例化了 `axi_stream_insert_header` 模块，并将其命名为 `dut`（Device Under Test）。
+The testbench sends random packets and headers, stalls both sides at random and compares every output byte with the expected order. `make test` works with Icarus Verilog 11 or later. The layout simulation needs `-ginterconnect`, which the Icarus Verilog in [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) supports.
 
-### 时钟生成
+## Layout
 
-```verilog
-initial begin
-    clk = 1'b0;
-    forever #5 clk = ~clk;  // 10ns period
-end
+![Routed layout](docs/layout.png)
 
-```
+OpenROAD placed and routed the module with no routing rule violations. The netlist, delays, timing report and GDS are in [pnr/results](pnr/results).
 
-这段代码生成一个周期为10纳秒的时钟信号。
+The slowest path starts at `in_packet`, which selects the leading bytes, and ends at `last_out`. It passes through the shift logic because the module must know whether any bytes are left over before it can mark the last word.
 
-### 复位生成
+Limits of these results:
 
-```verilog
-initial begin
-    rst_n = 1'b0;
-    #15;
-    rst_n = 1'b1;
-end
+- Icarus Verilog does not check setup and hold times. OpenROAD's static timing analysis does, at the typical corner only.
+- Where the delay of a cell depends on its other inputs, the simulation uses the largest value. Reset-to-output delays are not included.
+- Only the 32-bit version has been laid out.
 
-```
+## Future work
 
-这段代码在仿真开始时将复位信号拉低，并在15纳秒后释放复位。
-
-### 随机激励生成
-
-```verilog
-initial begin
-    // Initialize inputs
-    // ...
-    // Random stimulus loop
-    repeat (200) begin
-        @(posedge clk);
-        // Generate random control signals and data
-        // ...
-    end
-    // ...
-end
-
-```
-
-这段代码初始化输入信号，并在一个循环中生成随机的控制信号和数据，以模拟不同的输入条件。
-
-### 输出监控
-
-```
-initial begin
-    $monitor("Time=%0d | valid_out=%b, data_out=0x%h, keep_out=0x%h, last_out=%b",
-             $time, valid_out, data_out, keep_out, last_out);
-end
-
-```
-
-使用 `$monitor` 系统任务来监控和打印输出信号的状态。
-
-### 角落情况覆盖
-
-```verilog
-initial begin
-    @(posedge rst_n);
-    // Case 1: Insert header and immediately send a valid data stream
-    // ...
-    // Case 2: Handle partial valid bytes in the last data
-    // ...
-    // Case 3: Multiple headers with backpressure
-    // ...
-    // Case 4: Only headers, no data
-    // ...
-end
-
-```
-
-通过一系列特定的测试情况来覆盖模块可能遇到的各种角落情况，以确保模块在各种条件下都能正确工作。
-
-### 停止仿真
-
-```verilog
-$stop;
-
-```
-
-使用 `$stop` 系统任务停止仿真。
+1. **Shorten the slowest path.** Work out from `keep_in` and the header length whether bytes will be left over, instead of waiting for the shifted result. Then measure how the clock period changes with data width.
+2. **Register `ready_in`.** It now depends directly on `ready_out`, so a chain of these modules forms one long path. A two-entry buffer would break the path without losing throughput.
+3. **Send one stream to several receivers.** Study how wire length and the number of receivers affect the clock, and compare one long broadcast wire with sending the data in stages.
+4. **Accept headers longer than one word,** as network and accelerator packets often need.
+5. **Prove the handshake rules formally,** including that data never change while the receiver is paused and that no byte is lost.
+6. **Check slow and fast corners and test on an FPGA,** since everything here is simulated at one typical corner.
