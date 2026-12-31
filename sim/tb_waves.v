@@ -7,7 +7,7 @@
 // Build with LAYOUT for the routed netlist, or OLD for the original RTL.
 module tb_waves;
 
-    parameter PERIOD_PS = 600;
+    parameter PERIOD_PS = 360;
     reg clk = 0, rst_n = 0;
     always #(PERIOD_PS / 2000.0) clk = ~clk;
 
@@ -49,14 +49,14 @@ module tb_waves;
     always @(posedge clk) if (rst_n) begin
         cycle <= cycle + 1;
         if (valid_out && ready_out) $display("cycle %0d: %h keep=%b last=%b", cycle, data_out, keep_out, last_out);
-        if (valid_insert && ready_insert) valid_insert <= #0.12 0;
-        else if (cycle == 0) valid_insert <= #0.12 1;
+        if (valid_insert && ready_insert) valid_insert <= #(PERIOD_PS / 5000.0) 0;
+        else if (cycle == 0) valid_insert <= #(PERIOD_PS / 5000.0) 1;
         if (valid_in && ready_in) sent = sent + 1;
         if (cycle >= 1) begin
-            valid_in <= #0.12 sent < 4;
-            {last_in, keep_in, data_in} <= #0.12 sent < 4 ? words[sent] : 37'd0;
+            valid_in <= #(PERIOD_PS / 5000.0) sent < 4;
+            {last_in, keep_in, data_in} <= #(PERIOD_PS / 5000.0) sent < 4 ? words[sent] : 37'd0;
         end
-        ready_out <= #0.12 !(cycle == 4 || cycle == 5);
+        ready_out <= #(PERIOD_PS / 5000.0) !(cycle == 4 || cycle == 5);
     end
 
     reg [8*64-1:0] vcd;

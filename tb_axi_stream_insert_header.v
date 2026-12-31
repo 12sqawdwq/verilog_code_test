@@ -35,12 +35,13 @@ module tb_axi_stream_insert_header;
     reg ready_out = 0;
 
     // Inputs reach the device a little after the clock edge, as they would from
-    // another register. This matches the input delay in pnr/constraint.sdc.
+    // another register. This matches the input delay in pnr/constraint.sdc, 20% of
+    // the period.
     wire valid_in_d, last_in_d, valid_insert_d, ready_out_d;
     wire [DATA_WD-1:0] data_in_d, data_insert_d;
     wire [B-1:0] keep_in_d, keep_insert_d;
     wire [CW-1:0] byte_insert_cnt_d;
-    assign #0.12 {valid_in_d, last_in_d, valid_insert_d, ready_out_d, data_in_d, data_insert_d,
+    assign #(PERIOD_PS / 5000.0) {valid_in_d, last_in_d, valid_insert_d, ready_out_d, data_in_d, data_insert_d,
                   keep_in_d, keep_insert_d, byte_insert_cnt_d} =
                  {valid_in, last_in, valid_insert, ready_out, data_in, data_insert,
                   keep_in, keep_insert, byte_insert_cnt};

@@ -11,32 +11,57 @@ module AND2_X1 (input A1, input A2, output ZN);
     endspecify
 endmodule
 
+module AND2_X2 (input A1, input A2, output ZN);
+    assign ZN = (A1 & A2);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+    endspecify
+endmodule
+
+module AND3_X1 (input A1, input A2, input A3, output ZN);
+    assign ZN = ((A1 & A2) & A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+    endspecify
+endmodule
+
+module AND3_X2 (input A1, input A2, input A3, output ZN);
+    assign ZN = ((A1 & A2) & A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+    endspecify
+endmodule
+
+module AND3_X4 (input A1, input A2, input A3, output ZN);
+    assign ZN = ((A1 & A2) & A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+    endspecify
+endmodule
+
+module AND4_X1 (input A1, input A2, input A3, input A4, output ZN);
+    assign ZN = (((A1 & A2) & A3) & A4);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+        (A4 => ZN) = 0;
+    endspecify
+endmodule
+
 module AOI21_X1 (input A, input B1, input B2, output ZN);
     assign ZN = ~(A | (B1 & B2));
     specify
         (A => ZN) = 0;
         (B1 => ZN) = 0;
         (B2 => ZN) = 0;
-    endspecify
-endmodule
-
-module AOI21_X2 (input A, input B1, input B2, output ZN);
-    assign ZN = ~(A | (B1 & B2));
-    specify
-        (A => ZN) = 0;
-        (B1 => ZN) = 0;
-        (B2 => ZN) = 0;
-    endspecify
-endmodule
-
-module AOI221_X1 (input A, input B1, input B2, input C1, input C2, output ZN);
-    assign ZN = ~(((C1 & C2) | A) | (B1 & B2));
-    specify
-        (A => ZN) = 0;
-        (B1 => ZN) = 0;
-        (B2 => ZN) = 0;
-        (C1 => ZN) = 0;
-        (C2 => ZN) = 0;
     endspecify
 endmodule
 
@@ -50,17 +75,14 @@ module AOI22_X1 (input A1, input A2, input B1, input B2, output ZN);
     endspecify
 endmodule
 
-module AOI22_X2 (input A1, input A2, input B1, input B2, output ZN);
-    assign ZN = ~((A1 & A2) | (B1 & B2));
+module BUF_X1 (input A, output Z);
+    assign Z = A;
     specify
-        (A1 => ZN) = 0;
-        (A2 => ZN) = 0;
-        (B1 => ZN) = 0;
-        (B2 => ZN) = 0;
+        (A => Z) = 0;
     endspecify
 endmodule
 
-module BUF_X1 (input A, output Z);
+module BUF_X16 (input A, output Z);
     assign Z = A;
     specify
         (A => Z) = 0;
@@ -104,7 +126,44 @@ module DFFR_X1 (input D, input RN, input CK, output Q, output QN);
         (posedge CK => (Q +: D)) = 0;
         (posedge CK => (QN -: D)) = 0;
         (negedge RN => (Q +: 1'b0)) = 0;
-        (negedge RN => (QN +: 1'b1)) = 0;
+        (negedge RN => (QN -: 1'b0)) = 0;
+    endspecify
+endmodule
+
+module DFFR_X2 (input D, input RN, input CK, output Q, output QN);
+    reg IQ;
+    always @(posedge CK or negedge RN) IQ <= RN ? D : 1'b0;
+    assign Q = IQ;
+    assign QN = ~IQ;
+    specify
+        (posedge CK => (Q +: D)) = 0;
+        (posedge CK => (QN -: D)) = 0;
+        (negedge RN => (Q +: 1'b0)) = 0;
+        (negedge RN => (QN -: 1'b0)) = 0;
+    endspecify
+endmodule
+
+module DFFS_X1 (input D, input SN, input CK, output Q, output QN);
+    reg IQ;
+    always @(posedge CK or negedge SN) IQ <= SN ? D : 1'b1;
+    assign Q = IQ;
+    assign QN = ~IQ;
+    specify
+        (posedge CK => (Q +: D)) = 0;
+        (posedge CK => (QN -: D)) = 0;
+        (negedge SN => (Q +: 1'b1)) = 0;
+        (negedge SN => (QN -: 1'b1)) = 0;
+    endspecify
+endmodule
+
+module DFF_X1 (input D, input CK, output Q, output QN);
+    reg IQ;
+    always @(posedge CK) IQ <= D;
+    assign Q = IQ;
+    assign QN = ~IQ;
+    specify
+        (posedge CK => (Q +: D)) = 0;
+        (posedge CK => (QN -: D)) = 0;
     endspecify
 endmodule
 
@@ -138,15 +197,6 @@ module MUX2_X1 (input A, input B, input S, output Z);
     endspecify
 endmodule
 
-module MUX2_X2 (input A, input B, input S, output Z);
-    assign Z = ((S & B) | (A & ~S));
-    specify
-        (A => Z) = 0;
-        (B => Z) = 0;
-        (S => Z) = 0;
-    endspecify
-endmodule
-
 module NAND2_X1 (input A1, input A2, output ZN);
     assign ZN = ~(A1 & A2);
     specify
@@ -172,6 +222,15 @@ module NAND3_X1 (input A1, input A2, input A3, output ZN);
     endspecify
 endmodule
 
+module NAND3_X2 (input A1, input A2, input A3, output ZN);
+    assign ZN = ~((A1 & A2) & A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+    endspecify
+endmodule
+
 module NAND3_X4 (input A1, input A2, input A3, output ZN);
     assign ZN = ~((A1 & A2) & A3);
     specify
@@ -181,19 +240,23 @@ module NAND3_X4 (input A1, input A2, input A3, output ZN);
     endspecify
 endmodule
 
-module NOR2_X1 (input A1, input A2, output ZN);
-    assign ZN = ~(A1 | A2);
+module NAND4_X1 (input A1, input A2, input A3, input A4, output ZN);
+    assign ZN = ~(((A1 & A2) & A3) & A4);
     specify
         (A1 => ZN) = 0;
         (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+        (A4 => ZN) = 0;
     endspecify
 endmodule
 
-module NOR2_X2 (input A1, input A2, output ZN);
-    assign ZN = ~(A1 | A2);
+module NAND4_X4 (input A1, input A2, input A3, input A4, output ZN);
+    assign ZN = ~(((A1 & A2) & A3) & A4);
     specify
         (A1 => ZN) = 0;
         (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+        (A4 => ZN) = 0;
     endspecify
 endmodule
 
@@ -214,15 +277,6 @@ module NOR3_X1 (input A1, input A2, input A3, output ZN);
     endspecify
 endmodule
 
-module NOR3_X4 (input A1, input A2, input A3, output ZN);
-    assign ZN = ~((A1 | A2) | A3);
-    specify
-        (A1 => ZN) = 0;
-        (A2 => ZN) = 0;
-        (A3 => ZN) = 0;
-    endspecify
-endmodule
-
 module OAI21_X1 (input A, input B1, input B2, output ZN);
     assign ZN = ~(A & (B1 | B2));
     specify
@@ -232,7 +286,7 @@ module OAI21_X1 (input A, input B1, input B2, output ZN);
     endspecify
 endmodule
 
-module OAI21_X4 (input A, input B1, input B2, output ZN);
+module OAI21_X2 (input A, input B1, input B2, output ZN);
     assign ZN = ~(A & (B1 | B2));
     specify
         (A => ZN) = 0;
@@ -252,10 +306,11 @@ module OAI221_X1 (input A, input B1, input B2, input C1, input C2, output ZN);
     endspecify
 endmodule
 
-module OAI221_X2 (input A, input B1, input B2, input C1, input C2, output ZN);
-    assign ZN = ~(((C1 | C2) & A) & (B1 | B2));
+module OAI222_X1 (input A1, input A2, input B1, input B2, input C1, input C2, output ZN);
+    assign ZN = ~(((A1 | A2) & (B1 | B2)) & (C1 | C2));
     specify
-        (A => ZN) = 0;
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
         (B1 => ZN) = 0;
         (B2 => ZN) = 0;
         (C1 => ZN) = 0;
@@ -273,23 +328,37 @@ module OAI22_X1 (input A1, input A2, input B1, input B2, output ZN);
     endspecify
 endmodule
 
-module OAI33_X1 (input A1, input A2, input A3, input B1, input B2, input B3, output ZN);
-    assign ZN = ~(((A1 | A2) | A3) & ((B1 | B2) | B3));
-    specify
-        (A1 => ZN) = 0;
-        (A2 => ZN) = 0;
-        (A3 => ZN) = 0;
-        (B1 => ZN) = 0;
-        (B2 => ZN) = 0;
-        (B3 => ZN) = 0;
-    endspecify
-endmodule
-
 module OR2_X1 (input A1, input A2, output ZN);
     assign ZN = (A1 | A2);
     specify
         (A1 => ZN) = 0;
         (A2 => ZN) = 0;
+    endspecify
+endmodule
+
+module OR2_X4 (input A1, input A2, output ZN);
+    assign ZN = (A1 | A2);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+    endspecify
+endmodule
+
+module OR3_X1 (input A1, input A2, input A3, output ZN);
+    assign ZN = ((A1 | A2) | A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
+    endspecify
+endmodule
+
+module OR3_X2 (input A1, input A2, input A3, output ZN);
+    assign ZN = ((A1 | A2) | A3);
+    specify
+        (A1 => ZN) = 0;
+        (A2 => ZN) = 0;
+        (A3 => ZN) = 0;
     endspecify
 endmodule
 `endcelldefine

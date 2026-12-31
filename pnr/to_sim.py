@@ -43,9 +43,9 @@ for block in re.split(r"\n \(CELL\n", sdf)[1:]:
     name = re.search(r"\(INSTANCE ?(\S*?)\)", block)[1]
     if not name:
         continue
-    paths = {}  # reset-to-output delays are skipped: OpenROAD does not calculate them
+    paths = {}  # reset- and set-to-output delays are skipped: OpenROAD does not calculate them
     for src, dst, r, f in re.findall(r"\(IOPATH (\(posedge \w+\)|\(negedge \w+\)|\w+) (\w+)\s+\((\S*?)\)(?: \((\S*?)\))?", block):
-        if src == "RN":
+        if src in ("RN", "SN"):
             continue
         src = "(posedge CK)" if src == "CK" else src
         old = paths.get((src, dst), (0.0, 0.0))
@@ -72,11 +72,16 @@ for c in cells:
         (outs.append((pin, fn[1].replace("!", "~"))) if fn else ins.append(pin))
     ports = ", ".join([f"input {i}" for i in ins] + [f"output {o}" for o, _ in outs])
     model.append(f"\nmodule {c} ({ports});")
-    if c.startswith("DFFR_"):
-        model += ["    reg IQ;", "    always @(posedge CK or negedge RN) IQ <= RN ? D : 1'b0;",
+    flop = re.match(r"DFF([RS]?)_", c)
+    if flop:  # R: reset to 0 through RN, S: set to 1 through SN
+        pin, value = {"R": ("RN", "1'b0"), "S": ("SN", "1'b1"), "": (None, None)}[flop[1]]
+        edge, data = (f" or negedge {pin}", f"{pin} ? D : {value}") if pin else ("", "D")
+        model += ["    reg IQ;", f"    always @(posedge CK{edge}) IQ <= {data};",
                   "    assign Q = IQ;", "    assign QN = ~IQ;", "    specify",
-                  "        (posedge CK => (Q +: D)) = 0;", "        (posedge CK => (QN -: D)) = 0;",
-                  "        (negedge RN => (Q +: 1'b0)) = 0;", "        (negedge RN => (QN +: 1'b1)) = 0;", "    endspecify"]
+                  "        (posedge CK => (Q +: D)) = 0;", "        (posedge CK => (QN -: D)) = 0;"]
+        if pin:
+            model += [f"        (negedge {pin} => (Q +: {value})) = 0;", f"        (negedge {pin} => (QN -: {value})) = 0;"]
+        model.append("    endspecify")
     else:
         assert "ff (" not in body and "latch (" not in body, f"no model for {c}"
         model += [f"    assign {o} = {fn};" for o, fn in outs]

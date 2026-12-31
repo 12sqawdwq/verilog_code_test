@@ -6,12 +6,13 @@ A Verilog module that puts an optional header in front of a data packet and leav
 
 | Result (32-bit version) | Value |
 | --- | --- |
-| Clock period met after layout | 0.6 ns, with 0.04 ns to spare |
+| Clock period met after layout | 0.36 ns, with 0.001 ns to spare |
 | Throughput | One word per cycle within a packet, confirmed in simulation |
-| Size | 1420 µm² of cells, including 119 flip-flops |
+| Latency | One cycle from a payload word to the output word it completes |
+| Size | 1307 µm² of cells, including 123 flip-flops |
 | Process | Nangate 45 nm open library, typical corner (1.1 V, 25 °C), not fabricated |
 
-**Contents:** [Problem](#the-problem) · [Interface](#interface) · [How it works](#how-it-works) · [Cycle by cycle](#one-packet-cycle-by-cycle) · [Waveforms](#waveforms) · [Layout](#layout) · [Testing](#how-it-is-tested) · [Run it](#run-it) · [Limits](#limits) · [Future work](#future-work)
+**Contents:** [Problem](#the-problem) · [Interface](#interface) · [How it works](#how-it-works) · [Cycle by cycle](#one-packet-cycle-by-cycle) · [Waveforms](#waveforms) · [Layout](#layout) · [Speed](#how-the-clock-got-faster) · [Testing](#how-it-is-tested) · [Run it](#run-it) · [Limits](#limits) · [Future work](#future-work)
 
 ## The problem
 
@@ -48,7 +49,7 @@ The sender raises `valid` when it has a word. The receiver raises `ready` when i
 
 ### Marking bytes and packets
 
-- `keep` has one bit per byte and shows which bytes are real. The most significant byte is sent first and partial words are left-aligned, so three valid bytes give `keep = 4'b1110`.
+- `keep` has one bit per byte and shows which bytes are real. The most significant byte is sent first and partial words are left-aligned, so three valid bytes give `keep = 4'b1110`. Bytes marked invalid on the output can have any value.
 - `last` marks the final word of a packet. `keep_in` must be all ones on every other word.
 - `byte_insert_cnt` is the number of header bytes and must match `keep_insert`. A full word is written as 0, because the count does not fit in the port.
 
@@ -65,16 +66,17 @@ The sender raises `valid` when it has a word. The receiver raises `ready` when i
 ```text
  header in ---> [ header store ] ---+
                                     v
- payload in ----------------> [ join and shift ] ---> [ output register ] ---> out
-                                 ^         |
-                                 |         v
-                              [ carried bytes ]
+ payload in ----------------> [ rotate and join ] --> [ output register ] ---> out
+                                  ^         |
+                                  |         v
+                               [ carried bytes ]
 ```
 
 | Storage | What it holds |
 | --- | --- |
 | Header store (`hdr_*`) | One header waiting for its packet |
 | Carried bytes (`carry_*`) | Bytes that did not fit in the previous output word |
+| Alignment (`lead_keep`, `turn`) | How many bytes come before the payload, and how far to rotate it |
 | Output register (`*_out`) | The word being offered to the receiver |
 | `in_packet` | Set between the first and last word of a packet |
 | `flush` | Set when only carried bytes are left to send |
@@ -98,37 +100,49 @@ assign ready_in = out_free & ~flush & ~wait_header;
 
 If a header and the first payload word arrive together, the payload waits one cycle while the header is stored. `ready_in` is also low during `flush`, because the output is then needed for the leftover bytes.
 
-### 3. Join the bytes
+### 3. Rotate, then join the bytes
 
 ```verilog
-wire [2*DATA_WD-1:0] wide_data =
-    {lead_data, {DATA_WD{1'b0}}} | ({data_in, {DATA_WD{1'b0}}} >> {lead_cnt, 3'b000});
+turned_data = turned_data | (twice_data[8*n +: DATA_WD] & {DATA_WD{turn[n]}});  // for each n
+assign joined_data[8*i +: 8] = (flush | lead_keep[i]) ? lead_data[8*i +: 8] : turned_data[8*i +: 8];
 ```
 
-`lead_data` holds the bytes that must come first: the header at the start of a packet, and the carried bytes after that. `lead_cnt` says how many there are. The payload word is shifted right by that many bytes, and the two are combined in a register-sized space of two words:
+The payload word is rotated right by the number of bytes that come before it. `lead_data` holds those bytes: the header at the start of a packet, and the carried bytes after that. `lead_keep` says which output bytes they fill, and the rotated payload fills the rest:
 
 ```text
-lead_data          A0 A1 A2 00 | 00 00 00 00
-data_in, shifted   00 00 00 D0 | D1 D2 D3 00
-wide_data          A0 A1 A2 D0 | D1 D2 D3 00
-                   sent now      carried to the next cycle
+data_in            D0 D1 D2 D3
+turned_data        D1 D2 D3 D0      rotated right by 3 bytes
+lead_data          A0 A1 A2 --
+joined_data        A0 A1 A2 D0      sent now
+carry_data         D1 D2 D3 --      carried to the next cycle
 ```
 
-Adding `3'b000` after `lead_cnt` multiplies it by eight, which turns bytes into bits. `keep` goes through the same steps.
+One rotation gives both the bytes to send now and the bytes to carry. `keep` is rotated in the same way. `turn` has one bit for each possible rotation and exactly one of them is set, so choosing a rotation takes one AND and one wide OR.
 
-### 4. Send what is left at the end
+### 4. Know the alignment before the packet starts
 
 ```verilog
-wire spill = |wide_keep[DATA_BYTE_WD-1:0];
-flush    <= last_in & spill;
-last_out <= last_in & ~spill;
+end else if (take_in & last_in) begin
+    if (in_packet & hdr_valid) begin      // the next header is already waiting
+        lead_keep <= hdr_keep;
+        turn <= TURN_0 << hdr_cnt;
 ```
 
-`spill` is high when the lower half contains real bytes. If that happens on the last payload word, `last_out` stays low and `flush` sends the remaining bytes in one more word, which is then marked as the last.
+The alignment stays the same for a whole packet, because every payload word is full except the last. The module therefore loads `lead_keep` and `turn` when the previous packet ends, or when the header arrives if that is later. When a payload word comes, the registers already hold the right values and no time is spent choosing them.
+
+### 5. Send what is left at the end
+
+```verilog
+wire spill = lead_keep[DATA_BYTE_WD-1] & turned_keep[DATA_BYTE_WD-1];
+flush    <= last_in & spill;
+last_out <= flush | (last_in & ~spill);
+```
+
+`spill` is high when some bytes did not fit. Valid bytes are left-aligned, so checking the first carried byte is enough. If `spill` is high on the last payload word, `last_out` stays low and `flush` sends the remaining bytes in one more word, which is then marked as the last.
 
 ## One packet, cycle by cycle
 
-This table comes from the RTL simulation. The header has three bytes, the payload has ten, and the receiver pauses in cycles 5 and 6. Each row shows the values just before a rising clock edge.
+This table comes from the RTL simulation. The header has three bytes, the payload has ten, and the receiver pauses in cycles 5 and 6. Each row shows the values just before a rising clock edge, and only the valid bytes.
 
 | Cycle | Payload in | `ready_in` | Carried bytes | `data_out` | `ready_out` | What happens at this edge |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -144,7 +158,7 @@ This table comes from the RTL simulation. The header has three bytes, the payloa
 
 ## Waveforms
 
-The screenshots below are from GTKWave and show the same packet. The clock period is 0.6 ns, and cycle 3 in the table is the edge at 3300 ps. To open a waveform with the same signal list:
+The screenshots below are from GTKWave and show the same packet. The clock period is 0.36 ns, and cycle 3 in the table is the edge at 1980 ps. In cycle 8 `data_out` reads `D90000D8`, but `keep_out` is `1000`, so only `D9` counts. To open a waveform with the same signal list:
 
 ```sh
 gtkwave docs/waves/post_layout.vcd sim/waves.gtkw
@@ -158,11 +172,11 @@ RTL simulation runs the Verilog source directly. It checks the logic and has no 
 
 ### After layout
 
-Post-layout simulation runs the netlist of the finished layout: 785 cells with a delay for each cell and wire. **It sends the same words in the same cycles**, but the outputs change later because signals need time to travel.
+Post-layout simulation runs the netlist of the finished layout: 700 cells with a delay for each cell and wire. **It sends the same words in the same cycles**, but the outputs change later because signals need time to travel. Data registers have no reset, so `data_out` is unknown (red) for a short time at the start, while `valid_out` is still low.
 
 ![Post-layout waveform in GTKWave](docs/gtkwave_post_layout.png)
 
-Close up, the bits of `data_out` do not all change together. For this word they settle one after another, and the last one is stable 231 ps after the clock edge at 3300 ps. The values in between are not errors, because the receiver reads the word only at the next clock edge.
+Close up, the bits of `data_out` do not all change together. For this word they settle one after another, and the last one is stable 216 ps after the clock edge at 1980 ps. The values in between are not errors, because the receiver reads the word only at the next clock edge.
 
 ![Post-layout waveform around one clock edge](docs/gtkwave_zoom.png)
 
@@ -197,17 +211,53 @@ The view below is about 5 µm wide. Red is polysilicon, which forms the transist
 
 ### What limits the clock speed
 
-The slowest path starts at `in_packet` and ends at `last_out`. `in_packet` chooses between the header and the carried bytes. The module then has to shift `keep` and check for leftover bytes before it knows whether this is the last word.
+The slowest path starts at `in_packet` and ends at the output `ready_in`. `in_packet` helps to decide whether the payload must wait for a header, and the sender needs that answer within the same cycle.
 
 | Part of the path | Time |
 | --- | --- |
-| Clock reaches the first flip-flop | 0.098 ns |
-| The flip-flop output changes | 0.169 ns |
-| Six logic gates | 0.358 ns |
-| **Data arrive** | **0.625 ns** |
-| Latest time allowed | 0.666 ns |
+| Clock reaches the flip-flop | 0.100 ns |
+| The flip-flop output changes | 0.107 ns |
+| Three logic gates | 0.081 ns |
+| **`ready_in` is stable** | **0.287 ns** |
+| Latest time allowed | 0.288 ns |
 
-Data may arrive after 0.6 ns because the clock also takes about 0.1 ns to reach the second flip-flop. The full report is in [timing.txt](pnr/results/timing.txt).
+The limit is 0.288 ns because 20% of the period is reserved for the sender. The slowest path between two registers has 0.004 ns to spare, so both kinds of path now limit the clock. The full report is in [timing.txt](pnr/results/timing.txt).
+
+## How the clock got faster
+
+The previous version (commit `9ec0d7a`) chose between header and carried bytes, shifted `keep`, and then checked for leftover bytes, all in one cycle. The current version differs in four ways:
+
+- The alignment is loaded before the packet starts, so nothing has to be chosen first.
+- One rotation of a single word replaces a shift across two words.
+- `spill` looks at one byte instead of all carried bytes.
+- Data registers have no reset. They matter only while a valid bit is set, and flip-flops without reset are smaller and faster.
+
+Both versions went through the same flow with the same settings. The period was lowered in steps of 0.02 ns until setup timing failed.
+
+| 32-bit version | Before | After | Change |
+| --- | --- | --- | --- |
+| Shortest period that meets timing | 0.50 ns | 0.36 ns | −28% |
+| Fails at | 0.48 ns | 0.34 ns | |
+| Cell area at that period | 1453 µm² | 1307 µm² | −10% |
+| Flip-flops | 119 | 123 | +4 |
+| Latency | 1 cycle | 1 cycle | same |
+| Words per cycle within a packet | 1 | 1 | same |
+
+A bounded model check with SymbiYosys found no difference between the two versions in the first 20 cycles after reset, for any legal input: every handshake signal and every valid output byte matched in every cycle.
+
+Small differences in these numbers mean little. Writing the same logic in another way moved the shortest period by about 0.04 ns, because synthesis and placement took different choices.
+
+### Tried and left out: a buffer for `ready_in`
+
+`ready_in` depends directly on `ready_out`, so in a chain of modules this signal has to pass through all of them in one cycle. A two-entry output buffer breaks that path without adding latency.
+
+| Shortest period that meets timing | Without buffer | With buffer |
+| --- | --- | --- |
+| One module | 0.36 ns | 0.40 ns |
+| Four modules in a chain | 0.48 ns | 0.44 ns |
+| Flip-flops per module | 123 | 161 |
+
+The buffer helps only in a chain and adds about a third to the cell area, so it is not part of this module. The previous version needed 0.52 ns in the same chain.
 
 ## How it is tested
 
@@ -218,15 +268,15 @@ Data may arrive after 0.6 ns because the clock also takes about 0.1 ns to reach 
 - there is no gap inside a packet when both sides run at full speed
 - the module recovers from a reset in the middle of a packet
 
-The test uses five traffic patterns, from full speed to slow senders and slow receivers, with 2000 packets each. `make test` repeats it for words of 16, 32, 64 and 128 bits. The original RTL fails this test, and so do nine versions with a deliberate mistake.
+The test uses five traffic patterns, from full speed to slow senders and slow receivers, with 2000 packets each. `make test` repeats it for words of 16, 32, 64 and 128 bits. The original RTL fails this test, and so do fifteen versions of the current RTL with a deliberate mistake.
 
-The same testbench runs on the finished layout with a 0.6 ns clock and 300 packets per pattern. GitHub Actions runs both tests on every push.
+The same testbench runs on the finished layout with a 0.36 ns clock and 300 packets per pattern. GitHub Actions runs both tests on every push.
 
 ## Run it
 
 ```sh
 make test         # RTL, at four word widths
-make test-layout  # finished layout with delays, 0.6 ns clock
+make test-layout  # finished layout with delays, 0.36 ns clock
 make waves        # regenerate the VCD files
 make layout       # redo the layout with OpenROAD in Docker
 ```
@@ -244,15 +294,16 @@ make layout       # redo the layout with OpenROAD in Docker
 
 ## Limits
 
+- The 0.36 ns result has almost no timing margin. A real design would leave some.
 - The timing result is for the typical corner only. Real chips also have to work when transistors are slower or faster, and at other voltages and temperatures.
 - Icarus Verilog does not check setup and hold times. OpenROAD's static timing analysis does.
-- Where the delay of a cell depends on its other inputs, the simulation uses the largest value. Reset-to-output delays are not included.
+- Where the delay of a cell depends on its other inputs, the simulation uses the largest value. Delays from reset to an output are not included.
 - Only the 32-bit version has been laid out. It has not been fabricated or tested on an FPGA.
 
 ## Future work
 
-1. **Shorten the slowest path.** Work out from `keep_in` and the header length whether bytes will be left over, instead of waiting for the shifted result. Then measure how the clock period changes with word width.
-2. **Register `ready_in`.** It now depends directly on `ready_out`, so a chain of these modules forms one long path. A two-entry buffer would break the path without losing throughput.
+1. **Measure wider words.** Find out how the clock period changes at 64, 128 and 512 bits, where one register has to control many more bits.
+2. **Shorten the path to `ready_in`.** Work out one cycle earlier whether the module is waiting for a header.
 3. **Send one stream to several receivers.** Study how wire length and the number of receivers affect the clock, and compare one long broadcast wire with sending the data in stages.
 4. **Accept headers longer than one word,** as network and accelerator packets often need.
 5. **Prove the handshake rules formally,** including that data never change while the receiver is paused and that no byte is lost.

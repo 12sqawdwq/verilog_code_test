@@ -1,5 +1,5 @@
 # make test        self-checking RTL test at four data widths
-# make test-layout the same test on the routed netlist with delays, 0.6 ns clock
+# make test-layout the same test on the routed netlist with delays, 0.36 ns clock
 # make waves       regenerate the VCD files in docs/waves
 # make layout      redo the layout with OpenROAD (needs Docker)
 #
@@ -24,7 +24,7 @@ test: | $(B)
 	done
 
 test-layout: | $(B)
-	iverilog $(LAYOUT_FLAGS) -P$(TB).PERIOD_PS=600 -P$(TB).PACKETS=$(PACKETS) -P$(TB).SEED=$(SEED) -o $(B)/layout $(TB).v $(LAYOUT)
+	iverilog $(LAYOUT_FLAGS) -P$(TB).PERIOD_PS=360 -P$(TB).PACKETS=$(PACKETS) -P$(TB).SEED=$(SEED) -o $(B)/layout $(TB).v $(LAYOUT)
 	vvp $(B)/layout | tee $(B)/layout.log
 	@grep -q '^PASS' $(B)/layout.log
 
